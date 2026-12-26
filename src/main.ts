@@ -1,7 +1,7 @@
 import './style.css';
 import { MAX_LEVEL, MIN_LEVEL, adapt, botSkill, chooseMove, clampLevel } from './bot.ts';
 import {
-  blackSent, collapse, createBoard, findMatches, isValidMove, landBlack, planBlack, points, swap,
+  blackSent, chargeCushion, clearHalfBlack, collapse, createBoard, findMatches, isValidMove, landBlack, planBlack, points, swap,
   validMoves, type Group, type Move, type Outcome, type Side,
 } from './game.ts';
 import { BoardView } from './boardView.ts';
@@ -62,7 +62,7 @@ function buildArena(): void {
     const name = i === 0 ? 'You' : bots > 1 ? `Bot ${i}` : 'Bot';
     const view = new BoardView(root, name, i === 0 ? (m) => void trySwap(0, m) : undefined);
     return {
-      side: { board: createBoard(), score: 0 }, view, busy: false,
+      side: { board: createBoard(), score: 0, charge: 0 }, view, busy: false,
       aimed: new Set<number>(), popping: new Set<number>(), queued: [], wait: i ? thinkTime() : 0,
     };
   });
@@ -75,7 +75,10 @@ function land(f: Fighter, cell: number): void {
     return;
   }
   const at = landBlack(f.side.board, cell);
-  if (at >= 0) f.view.flash([at], 'hit');
+  if (at >= 0) {
+    f.view.flash([at], 'hit');
+    if (chargeCushion(f.side)) f.view.cushion(clearHalfBlack(f.side.board, f.popping));
+  }
   render();
 }
 

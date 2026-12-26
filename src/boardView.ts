@@ -1,12 +1,15 @@
-import { BLACK, CELLS, COLS, adjacent, type Move, type Side } from './game.ts';
+import { BLACK, CELLS, COLS, CUSHION_MAX, adjacent, type Move, type Side } from './game.ts';
 
 const NAMES = ['yellow 1', 'blue 2', 'red 3', 'purple 4', 'orange 5', 'green 6', 'black 8'];
 
-/** Renders one 8x16 table plus its score; optionally accepts input. */
+/** Renders one 8x16 table plus its score and cushion meter; optionally accepts input. */
 export class BoardView {
   private cells: HTMLElement[] = [];
   private shown: number[] = [];
+  private slots: HTMLElement[] = [];
   private grid: HTMLElement;
+  private root: HTMLElement;
+  private label: HTMLElement;
   private count: HTMLElement;
   private selected = -1;
   private cursor = 0;
@@ -16,7 +19,10 @@ export class BoardView {
       <h2>${title}</h2>
       <p class="count"></p>
       <div class="rail"><div class="grid" role="grid" aria-label="${title} board"></div></div>
-      `;
+      <div class="meter"></div>
+      <p class="charge"></p>`;
+    this.root = root;
+    this.label = root.querySelector('.charge')!;
     this.grid = root.querySelector('.grid')!;
     this.count = root.querySelector('.count')!;
     for (let i = 0; i < CELLS; i++) {
@@ -25,6 +31,12 @@ export class BoardView {
       cell.dataset.i = String(i);
       this.cells.push(cell);
       this.grid.append(cell);
+    }
+    const meter = root.querySelector('.meter')!;
+    for (let i = 0; i < CUSHION_MAX; i++) {
+      const slot = document.createElement('i');
+      this.slots.push(slot);
+      meter.append(slot);
     }
     if (onSwap) this.bindInput(onSwap);
   }
@@ -101,6 +113,8 @@ export class BoardView {
       this.cells[i].classList.toggle('eight', color === BLACK);
     });
     this.count.textContent = side.score.toLocaleString('en-US');
+    this.slots.forEach((s, i) => s.classList.toggle('full', i < side.charge));
+    this.label.textContent = `Cushion ${side.charge}/${CUSHION_MAX}`;
   }
 
   /** Screen position of the middle of some cells, used to aim shots. */
@@ -117,9 +131,27 @@ export class BoardView {
     return { x, y, size };
   }
 
+  /** Cushion effect: rails glow, a wave sweeps the table and the cleared cells sparkle. */
+  cushion(cells: number[]): void {
+    const rail = this.root.querySelector<HTMLElement>('.rail')!;
+    rail.querySelector('.wave')?.remove();
+    rail.classList.remove('cushion-on');
+    void rail.offsetWidth;
+    rail.classList.add('cushion-on');
+    const wave = document.createElement('div');
+    wave.className = 'wave';
+    wave.innerHTML = '<b>CUSHION!</b>';
+    rail.append(wave);
+    setTimeout(() => {
+      wave.remove();
+      rail.classList.remove('cushion-on');
+    }, 900);
+    this.flash(cells, 'saved');
+  }
+
   /** Restart a one-shot CSS animation on some cells. */
-  flash(cells: number[], name: 'pop' | 'drop' | 'hit' | 'bad'): void {
-    for (const i of cells) this.cells[i].classList.remove('pop', 'drop', 'hit', 'bad');
+  flash(cells: number[], name: 'pop' | 'drop' | 'hit' | 'bad' | 'saved'): void {
+    for (const i of cells) this.cells[i].classList.remove('pop', 'drop', 'hit', 'bad', 'saved');
     void this.grid.offsetWidth;
     for (const i of cells) this.cells[i].classList.add(name);
   }

@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLACK, CELLS, COLS, collapse, createBoard, findMatches, isValidMove, judge, blackSent, landBlack, planBlack, points, validMoves, type Side } from '../src/game.ts';
+import { BLACK, CELLS, COLS, collapse, createBoard, findMatches, isValidMove, judge, blackSent, chargeCushion, clearHalfBlack, landBlack, planBlack, points, validMoves, type Side } from '../src/game.ts';
 import { roundResult, targets } from '../src/modes.ts';
 import { adapt, botSkill, chooseMove } from '../src/bot.ts';
 
 // A background with no matches, so each test controls every line.
 const blank = () => Array.from({ length: CELLS }, (_, i) => ((i % COLS) + 2 * Math.floor(i / COLS)) % 4);
-const side = (): Side => ({ board: blank(), score: 0 });
+const side = (): Side => ({ board: blank(), score: 0, charge: 0 });
 
 test('3/4/5 send 1/2/3; black lines send nothing', () => {
   for (const n of [3, 4, 5]) {
@@ -103,4 +103,14 @@ test('modes pick targets and the higher score wins', () => {
   assert.equal(roundResult('duel', [has(900), has(300)], true), 'win');
   assert.equal(roundResult('gang', [has(900), has(300), has(1200)], true), 'loss');
   assert.equal(roundResult('ffa', [has(900), has(900), has(300)], true), 'draw');
+});
+
+test('cushion fires on every 16th black ball and clears half', () => {
+  const s = side();
+  const fired = Array.from({ length: 32 }, () => chargeCushion(s));
+  assert.deepEqual(fired.flatMap((f, i) => (f ? [i + 1] : [])), [16, 32]);
+  for (const cell of planBlack(s.board, 21)) landBlack(s.board, cell);
+  assert.equal(clearHalfBlack(s.board).length, 11);
+  assert.equal(s.board.filter((c) => c === BLACK).length, 10);
+  assert.equal(findMatches(s.board).length, 0);
 });

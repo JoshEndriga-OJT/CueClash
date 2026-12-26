@@ -13,9 +13,9 @@ h2 { font-size: .9rem; }
 #quit { position: absolute; left: 0; top: 4px; padding: 4px 14px; font-size: .8rem; }
 /* Your table is the big one; enemy tables are stacked in a narrow column beside it. */
 #arena { display: flex; justify-content: center; align-items: flex-start; gap: 8px; }
-#player { flex: 0 1 min(420px, calc((100dvh - 150px) / 2)); min-width: 0; }
-#enemies { flex: 0 1 min(190px, 29vw, calc((100dvh - 200px) / 4)); min-width: 0; display: grid; gap: 6px; }
-#arena.solo #player { flex-basis: min(420px, 100%, calc((100dvh - 150px) / 2)); }
+#player { flex: 0 1 min(420px, calc((100dvh - 190px) / 2)); min-width: 0; }
+#enemies { flex: 0 1 min(190px, 29vw, calc((100dvh - 260px) / 4)); min-width: 0; display: grid; gap: 6px; }
+#arena.solo #player { flex-basis: min(420px, 100%, calc((100dvh - 190px) / 2)); }
 #enemies .rail { padding: 3px; }
 #enemies .count { font-size: .7rem; }
 .count { font-weight: 700; color: var(--brass); font-variant-numeric: tabular-nums; }
@@ -31,7 +31,7 @@ legend { font-weight: 700; margin: 0 auto 8px; }
 .level { display: flex; gap: 10px; margin-bottom: 8px; }
 #level { flex: 1; min-width: 0; accent-color: var(--brass); }
 #level-number { width: 5em; font: inherit; text-align: center; border-radius: 8px; border: 0; padding: 4px; }
-.rail { padding: 6px; background: var(--wood); border-radius: 10px; box-shadow: 0 6px 18px #0007; }
+.rail { position: relative; padding: 6px; background: var(--wood); border-radius: 10px; box-shadow: 0 6px 18px #0007; }
 .grid { display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1 / 2; background: var(--felt);
   border-radius: 4px; box-shadow: inset 0 0 24px var(--felt-dark); user-select: none; }
 .grid.playable { touch-action: none; cursor: pointer; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
@@ -81,3 +81,21 @@ button { font: inherit; font-weight: 700; padding: 10px 26px; border: 0; border-
 .points { display: grid; place-items: center; font-weight: 800; color: #ffe27a; text-shadow: 0 1px 3px #000; animation: rise .7s ease-out forwards; }
 @keyframes burst { from { transform: scale(.3); } to { transform: scale(1); opacity: 0; } }
 @keyframes rise { to { transform: translateY(-28px); opacity: 0; } }
+
+/* Cushion meter and its activation effect (cyan, unlike any attack on your table). */
+.meter { display: grid; grid-template-columns: repeat(16, 1fr); gap: 1px; margin-top: 4px; }
+.meter i { height: 10px; border-radius: 2px; background: #0006; border: 1px solid #ffffff33; }
+.meter i.full { background: #2dd4bf; border-color: #a7fff0; }
+.charge { font-size: .7rem; }
+.solo .meter, .solo .charge { display: none; }
+.cushion-on { animation: railglow .9s ease-out; }
+.wave { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; pointer-events: none; border-radius: 10px; }
+.wave::before { content: ''; position: absolute; left: 0; right: 0; height: 30%;
+  background: linear-gradient(transparent, #5eead4cc, transparent); animation: sweep .8s ease-in-out forwards; }
+.wave b { position: relative; font-size: clamp(.8rem, 4vw, 2rem); letter-spacing: .08em; color: #eafffb;
+  text-shadow: 0 0 10px #14b8a6, 0 2px 4px #000; animation: shout .9s ease-out forwards; }
+.saved { animation: saved .8s ease-out; }
+@keyframes railglow { 20%, 60% { box-shadow: 0 0 0 3px #a7fff0, 0 0 28px 8px #2dd4bf; background: #14b8a6; } }
+@keyframes sweep { from { top: -30%; } to { top: 100%; } }
+@keyframes shout { 0% { transform: scale(.3); opacity: 0; } 25% { transform: scale(1.15); opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes saved { 0%, 30% { transform: scale(1.5); box-shadow: 0 0 10px 5px #5eead4; } }

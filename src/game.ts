@@ -9,7 +9,8 @@ export type Board = number[]; // row-major, length CELLS
 export type Rng = () => number;
 export interface Move { a: number; b: number }
 export interface Group { color: number; cells: number[]; intentional: boolean }
-export interface Side { board: Board; score: number }
+export const CUSHION_MAX = 16;
+export interface Side { board: Board; score: number; charge: number } // charge = filled cushion slots
 
 export const randomColor = (rng: Rng): number => Math.floor(rng() * COLORS);
 
@@ -166,6 +167,35 @@ export function landBlack(board: Board, target: number, rng: Rng = Math.random):
   const at = near.find((i) => canBlacken(board, i)) ?? planBlack(board, 1, new Set(), rng)[0] ?? -1;
   if (at >= 0) board[at] = BLACK;
   return at;
+}
+
+/**
+ * CUSHION: each black ball received fills one slot. Returns true when the 16th lands,
+ * and empties the meter so it can charge again.
+ */
+export function chargeCushion(side: Side): boolean {
+  side.charge = (side.charge + 1) % CUSHION_MAX;
+  return side.charge === 0;
+}
+
+/**
+ * The cushion's effect: half the black balls on the table (rounded up) turn back into
+ * coloured balls that make no ready-made line. `skip` = cells busy clearing.
+ */
+export function clearHalfBlack(board: Board, skip = new Set<number>(), rng: Rng = Math.random): number[] {
+  const black = board.map((_, i) => i).filter((i) => board[i] === BLACK && !skip.has(i));
+  const cleared: number[] = [];
+  const wanted = Math.ceil(black.length / 2);
+  while (cleared.length < wanted) {
+    const i = black.splice(Math.floor(rng() * black.length), 1)[0];
+    const first = randomColor(rng);
+    for (let k = 0; k < COLORS; k++) {
+      board[i] = (first + k) % COLORS;
+      if (!inRun(board, i)) break;
+    }
+    cleared.push(i);
+  }
+  return cleared;
 }
 
 export type Outcome = 'win' | 'loss' | 'draw';

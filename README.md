@@ -29,6 +29,8 @@ Enemies are bots (there is no server, so no online play). Versus matches are 3 r
 - Every cleared pattern scores 100 points per ball, cascades included. Highest score wins the round.
 - A match made by your swap fires `max(0, n - 2)` black balls at an enemy. There is no limit.
 - Target cells are random, never ones that would make 3 black in a line.
+- Cushion: each black ball received fills one of 16 slots. When full, half the black balls on that
+  table turn back into coloured balls, and the meter starts again. Bots have it too.
 - Black balls cannot be swapped. They move only by falling, and clear if they fall into a line.
 - A round ends after 60 s or when someone has no legal swap.
 - Shots by pattern size: 3 cue ball, 4 fireball, 5 lightning, 6+ nova.
