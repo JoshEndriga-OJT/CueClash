@@ -2,9 +2,9 @@ import { START_LEVEL, WINDOW, clampLevel } from './bot.ts';
 import type { Outcome } from './game.ts';
 import { MODES, type Mode } from './modes.ts';
 
-export interface Save { mode: Mode; level: number; adaptive: boolean; history: Outcome[]; best: number }
+export interface Save { mode: Mode; level: number; adaptive: boolean; history: Outcome[]; bestScore: number }
 const KEY = 'cue-clash-v2';
-const fresh = (): Save => ({ mode: 'duel', level: START_LEVEL, adaptive: true, history: [], best: 0 });
+const fresh = (): Save => ({ mode: 'duel', level: START_LEVEL, adaptive: true, history: [], bestScore: 0 });
 
 export function load(): Save {
   try {

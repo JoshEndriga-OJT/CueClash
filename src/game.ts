@@ -4,13 +4,12 @@ export const ROWS = 16;
 export const CELLS = COLS * ROWS;
 export const BLACK = 6;
 export const COLORS = 6; // non-black colours are 0..5
-export const METER_MAX = 16;
 
 export type Board = number[]; // row-major, length CELLS
 export type Rng = () => number;
 export interface Move { a: number; b: number }
 export interface Group { color: number; cells: number[]; intentional: boolean }
-export interface Side { board: Board; meter: number; cleared: number } // meter = black balls taken
+export interface Side { board: Board; score: number }
 
 export const randomColor = (rng: Rng): number => Math.floor(rng() * COLORS);
 
@@ -122,41 +121,57 @@ export function collapse(board: Board, remove: Set<number>, rng: Rng = Math.rand
   return changed;
 }
 
+/** Every cleared pattern is worth 100 points per ball (3 → 300, 4 → 400, ...), cascades included. */
+export const points = (groups: Group[]): number => groups.reduce((sum, g) => sum + g.cells.length * 100, 0);
+
 /**
  * BLACK-BALL LOGIC: only intentional colour matches attack.
  * enemyBlack = max(0, n - 2)  (3→1, 4→2, 5→3). Black lines that form by falling just clear.
  */
-export function scoreGroups(groups: Group[]): number {
-  return groups
-    .filter((g) => g.intentional && g.color !== BLACK)
-    .reduce((sum, g) => sum + Math.max(0, g.cells.length - 2), 0);
+export const blackSent = (g: Group): number =>
+  g.intentional && g.color !== BLACK ? Math.max(0, g.cells.length - 2) : 0;
+
+/** A cell may turn black if it isn't already and doing so makes no ready-made black line. */
+function canBlacken(board: Board, i: number): boolean {
+  if (board[i] === BLACK) return false;
+  const old = board[i];
+  board[i] = BLACK;
+  const ok = !inRun(board, i);
+  board[i] = old;
+  return ok;
+}
+
+/** Pick random target cells before the shots are fired. `taken` = cells already being shot at. */
+export function planBlack(board: Board, count: number, taken = new Set<number>(), rng: Rng = Math.random): number[] {
+  const trial = [...board];
+  for (const i of taken) trial[i] = BLACK;
+  const open = trial.map((_, i) => i);
+  const picked: number[] = [];
+  while (picked.length < count && open.length) {
+    const i = open.splice(Math.floor(rng() * open.length), 1)[0];
+    if (!canBlacken(trial, i)) continue;
+    trial[i] = BLACK;
+    picked.push(i);
+  }
+  return picked;
 }
 
 /**
- * Each black ball received counts one hit and replaces a random coloured ball,
- * avoiding cells that would create a ready-made black line.
- * Returns the cells that turned black.
+ * A shot arrives: turn its target black. If the table changed mid-flight and the target
+ * no longer works, use a neighbour, then any free cell. Returns the cell used, or -1.
  */
-export function receiveBlack(side: Side, count: number, rng: Rng = Math.random): number[] {
-  const incoming = Math.min(count, METER_MAX - side.meter);
-  const placed: number[] = [];
-  const open = side.board.map((_, i) => i).filter((i) => side.board[i] !== BLACK);
-  while (placed.length < incoming && open.length) {
-    const i = open.splice(Math.floor(rng() * open.length), 1)[0];
-    const old = side.board[i];
-    side.board[i] = BLACK;
-    if (inRun(side.board, i)) side.board[i] = old;
-    else placed.push(i);
-  }
-  side.meter += incoming;
-  return placed;
+export function landBlack(board: Board, target: number, rng: Rng = Math.random): number {
+  const near = [target, target - 1, target + 1, target - COLS, target + COLS]
+    .filter((i) => i === target || (i >= 0 && i < CELLS && adjacent(target, i)));
+  const at = near.find((i) => canBlacken(board, i)) ?? planBlack(board, 1, new Set(), rng)[0] ?? -1;
+  if (at >= 0) board[at] = BLACK;
+  return at;
 }
 
 export type Outcome = 'win' | 'loss' | 'draw';
 
-/** Round result from the player's side: fewer black balls wins, then most balls cleared. */
+/** Round result from the player's side: the higher score wins. */
 export function judge(player: Side, bot: Side): Outcome {
-  if (player.meter !== bot.meter) return player.meter < bot.meter ? 'win' : 'loss';
-  if (player.cleared !== bot.cleared) return player.cleared > bot.cleared ? 'win' : 'loss';
-  return 'draw';
+  if (player.score === bot.score) return 'draw';
+  return player.score > bot.score ? 'win' : 'loss';
 }

@@ -18,6 +18,7 @@ h2 { font-size: .9rem; }
 #arena.solo #player { flex-basis: min(420px, 100%, calc((100dvh - 150px) / 2)); }
 #enemies .rail { padding: 3px; }
 #enemies .count { font-size: .7rem; }
+.count { font-weight: 700; color: var(--brass); font-variant-numeric: tabular-nums; }
 #menu { margin: 16px auto; max-width: min(420px, calc(100% - 24px)); }
 #menu p { margin: 8px 0; font-size: .9rem; line-height: 1.4; }
 fieldset { border: 0; margin: 14px 0; }
@@ -38,9 +39,6 @@ legend { font-weight: 700; margin: 0 auto 8px; }
 .cell.selected { box-shadow: 0 0 0 2px #fff; background-color: #ffffff55; }
 .grid:focus-visible { outline: 2px solid var(--brass); }
 .grid:focus-visible .cell.cursor { outline: 2px dashed #fff; outline-offset: -2px; }
-.meter { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; margin-top: 6px; }
-.meter i { height: 12px; border-radius: 3px; background: #0006; border: 1px solid #ffffff33; }
-.meter i.full { background: #000; border-color: var(--brass); box-shadow: inset 0 0 0 3px #eee; }
 .pop { animation: pop .16s ease-in forwards; }
 .drop { animation: drop .12s ease-out; }
 .hit { animation: hit .5s ease-out; }
@@ -64,4 +62,22 @@ button { font: inherit; font-weight: 700; padding: 10px 26px; border: 0; border-
 .cell[data-c='4'] { background-image: url('./assets/orange.svg'); }
 .cell[data-c='5'] { background-image: url('./assets/green.svg'); }
 .cell[data-c='6'] { background-image: url('./assets/black.svg'); }
-#arena.solo .meter { display: none; }
+
+/* Attack effects: a different projectile for 3, 4, 5 and 6+ ball patterns. */
+#fx { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+#fx > div { position: absolute; }
+.shot { border-radius: 50%; }
+.shot.cue { background: #fff; box-shadow: 0 0 8px 3px #fff9; }
+.shot.fire { background: radial-gradient(circle at 70% 50%, #fff6a0, #ff8a00 50%, #e02b00); box-shadow: 0 0 14px 6px #ff7a00aa; }
+.shot.fire::after { content: ''; position: absolute; right: 60%; top: 15%; width: 220%; height: 70%;
+  background: linear-gradient(to left, #ff8a00cc, transparent); border-radius: 50%; }
+.shot.bolt { border-radius: 0; background: #bff4ff; filter: drop-shadow(0 0 8px #22d3ee);
+  clip-path: polygon(0 40%, 55% 0, 45% 38%, 100% 50%, 45% 100%, 55% 62%); }
+.shot.nova { background: radial-gradient(circle, #fff, #c084fc 35%, #6d28d9 70%); box-shadow: 0 0 22px 10px #a855f7aa; }
+.burst { border-radius: 50%; border: 3px solid #fff; animation: burst .35s ease-out forwards; }
+.burst.fire { border-color: #ff8a00; background: #ff8a0055; }
+.burst.bolt { border-color: #22d3ee; background: #22d3ee55; }
+.burst.nova { border-color: #c084fc; background: #a855f766; }
+.points { display: grid; place-items: center; font-weight: 800; color: #ffe27a; text-shadow: 0 1px 3px #000; animation: rise .7s ease-out forwards; }
+@keyframes burst { from { transform: scale(.3); } to { transform: scale(1); opacity: 0; } }
+@keyframes rise { to { transform: translateY(-28px); opacity: 0; } }

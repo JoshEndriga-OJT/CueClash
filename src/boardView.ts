@@ -1,12 +1,11 @@
-import { BLACK, CELLS, COLS, METER_MAX, adjacent, type Move, type Side } from './game.ts';
+import { BLACK, CELLS, COLS, adjacent, type Move, type Side } from './game.ts';
 
 const NAMES = ['yellow 1', 'blue 2', 'red 3', 'purple 4', 'orange 5', 'green 6', 'black 8'];
 
-/** Renders one 8x16 table plus its black-ball meter; optionally accepts input. */
+/** Renders one 8x16 table plus its score; optionally accepts input. */
 export class BoardView {
   private cells: HTMLElement[] = [];
   private shown: number[] = [];
-  private slots: HTMLElement[] = [];
   private grid: HTMLElement;
   private count: HTMLElement;
   private selected = -1;
@@ -15,9 +14,9 @@ export class BoardView {
   constructor(root: HTMLElement, title: string, onSwap?: (move: Move) => void) {
     root.innerHTML = `
       <h2>${title}</h2>
+      <p class="count"></p>
       <div class="rail"><div class="grid" role="grid" aria-label="${title} board"></div></div>
-      <div class="meter"></div>
-      <p class="count"></p>`;
+      `;
     this.grid = root.querySelector('.grid')!;
     this.count = root.querySelector('.count')!;
     for (let i = 0; i < CELLS; i++) {
@@ -26,12 +25,6 @@ export class BoardView {
       cell.dataset.i = String(i);
       this.cells.push(cell);
       this.grid.append(cell);
-    }
-    const meter = root.querySelector('.meter')!;
-    for (let i = 0; i < METER_MAX; i++) {
-      const slot = document.createElement('i');
-      this.slots.push(slot);
-      meter.append(slot);
     }
     if (onSwap) this.bindInput(onSwap);
   }
@@ -99,7 +92,7 @@ export class BoardView {
     this.cells[i]?.classList.add('selected');
   }
 
-  render(side: Side, solo = false): void {
+  render(side: Side): void {
     side.board.forEach((color, i) => {
       if (this.shown[i] === color) return;
       this.shown[i] = color;
@@ -107,8 +100,21 @@ export class BoardView {
       this.cells[i].setAttribute('aria-label', NAMES[color]);
       this.cells[i].classList.toggle('eight', color === BLACK);
     });
-    this.slots.forEach((s, i) => s.classList.toggle('full', i < side.meter));
-    this.count.textContent = solo ? `Cleared ${side.cleared}` : `Black balls ${side.meter}/${METER_MAX}`;
+    this.count.textContent = side.score.toLocaleString('en-US');
+  }
+
+  /** Screen position of the middle of some cells, used to aim shots. */
+  centre(cells: number[]): { x: number; y: number; size: number } {
+    let x = 0;
+    let y = 0;
+    let size = 0;
+    for (const i of cells) {
+      const r = this.cells[i].getBoundingClientRect();
+      x += (r.left + r.width / 2) / cells.length;
+      y += (r.top + r.height / 2) / cells.length;
+      size = this.cells[i].offsetWidth;
+    }
+    return { x, y, size };
   }
 
   /** Restart a one-shot CSS animation on some cells. */
