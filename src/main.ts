@@ -1,121 +1,133 @@
 import './style.css';
-import { adapt, chooseMove, difficulty } from './bot.ts';
+import { MAX_LEVEL, MIN_LEVEL, adapt, botSkill, chooseMove, clampLevel } from './bot.ts';
 import {
-  METER_MAX, collapse, createBoard, findMatches, isValidMove, judge, receiveBlack,
-  scoreGroups, swap, validMoves, type Move, type Outcome, type Side,
+  collapse, createBoard, findMatches, isValidMove, receiveBlack, scoreGroups, swap, validMoves,
+  type Move, type Outcome, type Side,
 } from './game.ts';
 import { BoardView } from './boardView.ts';
+import { MODES, isOut, roundResult, targets, type Mode } from './modes.ts';
 import { load, save } from './storage.ts';
 
 const ROUND_MS = 60_000;
-const ROUNDS = 3;
-const BOT_DELAY: [number, number] = [2800, 4200]; // ms of "thinking" per bot turn
-const BAD_SWAP_COOLDOWN = 600;
+const ROUNDS = 3; // versus modes; solo is a single round
+const BAD_SWAP_COOLDOWN = 500;
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const newSide = (): Side => ({ board: createBoard(), meter: 0, stock: 0, cleared: 0 });
-let player = newSide();
-let bot = newSide();
-const saved = load();
-
-let round = 0; // 0..2 within a match
-let results: Outcome[] = []; // this match's rounds
-let running = false;
-let locked = false; // the race lock: one swap resolves at a time
-let token = 0; // bumps each round so stale async work stops
-let remaining = ROUND_MS;
-let botWait = 0;
-let playerWait = 0;
-
-const views = {
-  player: new BoardView($('#player'), 'You', (m) => void trySwap('player', m)),
-  bot: new BoardView($('#bot'), 'Bot'),
-};
-
-const thinkTime = () => BOT_DELAY[0] + Math.random() * (BOT_DELAY[1] - BOT_DELAY[0]);
-const say = (text: string): void => {
-  $('#status').textContent = text;
-};
-
-function render(): void {
-  views.player.render(player);
-  views.bot.render(bot);
-  $('#time').textContent = String(Math.ceil(remaining / 1000));
-  $('#time').classList.toggle('low', remaining <= 10_000);
-  $('#round').textContent = `Round ${round + 1} of ${ROUNDS}`;
-  const { tier, name } = difficulty(saved.mistake);
-  $('#skill').textContent = `Difficulty: ${name} (tier ${tier} of 5)`;
+interface Fighter {
+  side: Side;
+  view: BoardView;
+  busy: boolean; // each board resolves on its own, so bots never block your swipes
+  incoming: number; // black balls waiting for this board to settle
+  wait: number; // ms until it may act again
 }
 
-/** The swap race: the first valid swap takes the lock and resolves. */
-async function trySwap(who: 'player' | 'bot', move: Move): Promise<void> {
-  if (!running) return;
-  const [me, foe] = who === 'player' ? [player, bot] : [bot, player];
-  const [myView, foeView] = who === 'player' ? [views.player, views.bot] : [views.bot, views.player];
-  if (who === 'player' && (locked || playerWait > 0)) return say('Table is busy, try again.');
+const settings = load();
+let fighters: Fighter[] = [];
+let round = 0;
+let results: Outcome[] = [];
+let running = false;
+let token = 0; // bumps to cancel stale async work
+let remaining = ROUND_MS;
 
-  if (!isValidMove(me.board, move)) {
-    myView.flash([move.a, move.b], 'bad');
-    if (who === 'player') {
-      playerWait = BAD_SWAP_COOLDOWN;
-      say('No match there.');
-    }
+const solo = () => settings.mode === 'solo';
+const sides = () => fighters.map((f) => f.side);
+const thinkTime = () => botSkill(settings.level).delay * (0.8 + Math.random() * 0.4);
+
+function render(): void {
+  for (const f of fighters) f.view.render(f.side, solo());
+  $('#time').textContent = String(Math.ceil(remaining / 1000));
+  $('#time').classList.toggle('low', remaining <= 10_000);
+  $('#info').textContent = solo()
+    ? `Solo | Best ${settings.best}`
+    : `Round ${round + 1} of ${ROUNDS} | Difficulty ${settings.level.toFixed(2)}`;
+}
+
+/** Fresh DOM every round, so no animation state can leak from the last one. */
+function buildArena(): void {
+  const bots = MODES[settings.mode].bots;
+  const enemies = $('#enemies');
+  $('#player').replaceChildren();
+  enemies.replaceChildren();
+  enemies.hidden = bots === 0;
+  $('#arena').classList.toggle('solo', bots === 0);
+
+  fighters = Array.from({ length: bots + 1 }, (_, i) => {
+    const root = document.createElement('section');
+    (i ? enemies : $('#player')).append(root);
+    const name = i === 0 ? 'You' : bots > 1 ? `Bot ${i}` : 'Bot';
+    const view = new BoardView(root, name, i === 0 ? (m) => void trySwap(0, m) : undefined);
+    return { side: { board: createBoard(), meter: 0, cleared: 0 }, view, busy: false, incoming: 0, wait: i ? thinkTime() : 0 };
+  });
+}
+
+/** Drop queued black balls onto a settled board. */
+function deliver(f: Fighter): void {
+  if (!f.incoming) return;
+  f.view.flash(receiveBlack(f.side, f.incoming), 'hit');
+  f.incoming = 0;
+}
+
+/** Ends the round if somebody is knocked out, out of time, or out of moves. */
+function check(): void {
+  if (!running) return;
+  const stuckAt = fighters.findIndex((f) => !f.busy && !isOut(f.side) && !validMoves(f.side.board).length);
+  const over = remaining <= 0 || stuckAt >= 0;
+  if (over) fighters.forEach(deliver);
+  const result = roundResult(settings.mode, sides(), over);
+  if (!result) return;
+  const reason = remaining <= 0 ? "Time's up." : stuckAt === 0 ? 'You have no moves left.' : stuckAt > 0 ? 'A bot has no moves left.' : '';
+  endRound(result, reason);
+}
+
+async function trySwap(who: number, move: Move): Promise<void> {
+  const me = fighters[who];
+  if (!running || me.busy || isOut(me.side) || (who === 0 && me.wait > 0)) return;
+
+  if (!isValidMove(me.side.board, move)) {
+    me.view.flash([move.a, move.b], 'bad');
+    if (who === 0) me.wait = BAD_SWAP_COOLDOWN;
     return;
   }
 
-  locked = true;
+  me.busy = true;
   const mine = token;
-  swap(me.board, move);
-  render();
+  const board = me.side.board;
+  swap(board, move);
   let swapped = [move.a, move.b]; // only the first wave can be intentional
+  render();
 
   for (;;) {
-    const groups = findMatches(me.board, swapped);
+    const groups = findMatches(board, swapped);
     if (!groups.length) break;
-    const { send, stock } = scoreGroups(groups);
-    me.stock += stock;
-    if (send) {
-      const shield = foe.stock;
-      foeView.flash(receiveBlack(foe, send), 'hit');
-      const blocked = shield - foe.stock;
-      const name = who === 'player' ? 'You send' : 'Bot sends';
-      say(`${name} ${send} black ball${send > 1 ? 's' : ''}${blocked ? ` (${blocked} blocked)` : ''}.`);
-    } else if (stock) say(`${who === 'player' ? 'You bank' : 'Bot banks'} ${stock} shield.`);
+    const send = scoreGroups(groups);
+    const open = targets(settings.mode, who, sides());
+    if (send && open.length) {
+      const foe = fighters[open[Math.floor(Math.random() * open.length)]];
+      foe.incoming += send;
+      if (!foe.busy) deliver(foe);
+    }
 
     const cells = new Set(groups.flatMap((g) => g.cells));
-    me.cleared += cells.size;
-    myView.flash([...cells], 'pop');
+    me.side.cleared += cells.size;
+    me.view.flash([...cells], 'pop');
     render();
-    if (foe.meter >= METER_MAX) break;
+    check();
+    if (mine !== token) return;
     await sleep(160);
     if (mine !== token) return;
-    myView.flash(collapse(me.board, cells), 'drop');
+    me.view.flash(collapse(board, cells), 'drop');
     swapped = [];
     render();
     await sleep(120);
     if (mine !== token) return;
   }
 
-  locked = false;
+  me.busy = false;
+  deliver(me);
   render();
-  if (foe.meter >= METER_MAX) endRound(who === 'player' ? 'win' : 'loss');
-  else if (stuck()) endRound(judge(player, bot), stuck());
-  else if (remaining <= 0) endRound(judge(player, bot));
-}
-
-/** Why the round must stop early, or '' while both sides can still move. */
-function stuck(): string {
-  if (!validMoves(player.board).length) return 'You have no moves left.';
-  if (!validMoves(bot.board).length) return 'The bot has no moves left.';
-  return '';
-}
-
-function botTurn(): void {
-  const choice = chooseMove(bot.board, saved.mistake);
-  botWait = thinkTime();
-  if (choice) void trySwap('bot', choice.move);
+  check();
 }
 
 let last = performance.now();
@@ -125,13 +137,16 @@ setInterval(() => {
   last = now;
   if (!running || document.hidden) return;
   remaining = Math.max(0, remaining - dt);
-  playerWait -= dt;
-  botWait -= dt;
-  if (!locked) {
-    if (remaining <= 0) return endRound(judge(player, bot));
-    if (botWait <= 0) botTurn();
-  }
+  fighters.forEach((f, i) => {
+    f.wait -= dt;
+    if (i === 0 || f.busy || f.wait > 0 || isOut(f.side) || remaining <= 0 || !running) return;
+    f.wait = thinkTime();
+    const choice = chooseMove(f.side.board, botSkill(settings.level).mistake);
+    if (choice) void trySwap(i, choice.move);
+  });
+  if (!running) return;
   render();
+  check();
 }, 100);
 
 function dialog(title: string, body: string, button: string, onClick: () => void): void {
@@ -149,31 +164,43 @@ function dialog(title: string, body: string, button: string, onClick: () => void
 
 function startRound(): void {
   token++;
-  player = newSide();
-  bot = newSide();
   remaining = ROUND_MS;
-  botWait = thinkTime();
-  playerWait = 0;
-  locked = false;
+  buildArena();
   running = true;
-  views.player.select(-1);
-  say('Race! Swap neighbouring balls to make 3 in a line.');
   render();
   $('#player .grid').focus({ preventScroll: true });
 }
 
-function endRound(outcome: Outcome, reason = ''): void {
-  if (!running) return;
+function showMenu(): void {
   running = false;
   token++;
-  saved.history.push(outcome);
-  saved.mistake = adapt(saved.mistake, saved.history);
-  save(saved);
-  results.push(outcome);
-  render();
+  $('#overlay').hidden = true;
+  $('#game').hidden = true;
+  $('#menu').hidden = false;
+}
 
-  const score = `${reason} Cushions: you ${player.meter}, bot ${bot.meter}. Balls cleared: you ${player.cleared}, bot ${bot.cleared}.`.trim();
-  const title = { win: 'You win the round', loss: 'Bot wins the round', draw: 'Dead heat' }[outcome];
+function endRound(outcome: Outcome, reason: string): void {
+  running = false;
+  token++;
+  const player = fighters[0].side;
+
+  if (solo()) {
+    settings.best = Math.max(settings.best, player.cleared);
+    save(settings);
+    render();
+    dialog('Round over', `${reason} You cleared ${player.cleared} balls. Best: ${settings.best}.`, 'Play again', startRound);
+    return;
+  }
+
+  results.push(outcome);
+  settings.history.push(outcome);
+  render(); // shows the difficulty that was just played
+  if (settings.adaptive) settings.level = adapt(settings.level, settings.history);
+  save(settings);
+
+  const taken = fighters.map((f, i) => `${i ? `Bot ${i}` : 'You'} ${f.side.meter}`).join(', ');
+  const score = `${reason} Black balls taken: ${taken}.`.trim();
+  const title = { win: 'You win the round', loss: 'You lose the round', draw: 'Dead heat' }[outcome];
 
   if (round < ROUNDS - 1) {
     dialog(title, score, `Start round ${round + 2}`, () => {
@@ -184,18 +211,63 @@ function endRound(outcome: Outcome, reason = ''): void {
   }
   const count = (o: Outcome) => results.filter((r) => r === o).length;
   const [wins, losses] = [count('win'), count('loss')];
-  const verdict = wins === losses ? 'The match is tied' : wins > losses ? 'You win the match' : 'Bot wins the match';
-  dialog(title, `${score} ${verdict}, ${wins} to ${losses}.`, 'Play again', () => {
-    round = 0;
-    results = [];
-    startRound();
-  });
+  const verdict = wins === losses ? 'The match is tied' : wins > losses ? 'You win the match' : 'You lose the match';
+  dialog(title, `${score} ${verdict}, ${wins} to ${losses}.`, 'Back to menu', showMenu);
 }
 
-render();
-dialog(
-  'Cue Clash',
-  'Match 3+ balls to send black 8-balls to the bot (3 sends 1, 4 sends 2, 5 sends 3). Match 8-balls to bank a shield. A full 16-slot cushion loses; when time runs out or either side has no moves, the emptier cushion wins.',
-  'Break!',
-  startRound,
-);
+// ---- Menu ----
+const slider = $<HTMLInputElement>('#level');
+const number = $<HTMLInputElement>('#level-number');
+const adaptive = $<HTMLInputElement>('#adaptive');
+for (const input of [slider, number]) {
+  input.min = String(MIN_LEVEL);
+  input.max = String(MAX_LEVEL);
+  input.step = '0.01';
+}
+
+function syncMenu(): void {
+  slider.value = String(settings.level);
+  number.value = settings.level.toFixed(2);
+  adaptive.checked = settings.adaptive;
+  $('#mode-hint').textContent = MODES[settings.mode].hint;
+  $('#difficulty').hidden = solo();
+  document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => (r.checked = r.value === settings.mode));
+}
+
+$('#modes').innerHTML = Object.entries(MODES)
+  .map(([key, m]) => `<label><input type="radio" name="mode" value="${key}"><span>${m.label}</span></label>`)
+  .join('');
+$('#modes').addEventListener('change', (e) => {
+  settings.mode = (e.target as HTMLInputElement).value as Mode;
+  syncMenu();
+});
+
+const setLevel = (value: string) => {
+  const level = Number.parseFloat(value);
+  if (Number.isFinite(level)) settings.level = clampLevel(level);
+};
+slider.addEventListener('input', () => {
+  setLevel(slider.value);
+  number.value = settings.level.toFixed(2);
+});
+number.addEventListener('change', () => {
+  setLevel(number.value);
+  syncMenu();
+});
+adaptive.addEventListener('change', () => (settings.adaptive = adaptive.checked));
+
+$('#start').addEventListener('click', () => {
+  setLevel(number.value);
+  save(settings);
+  round = 0;
+  results = [];
+  $('#menu').hidden = true;
+  $('#game').hidden = false;
+  startRound();
+});
+$('#quit').addEventListener('click', () => {
+  showMenu();
+  syncMenu();
+});
+$('#dialog-button').addEventListener('click', syncMenu);
+syncMenu();

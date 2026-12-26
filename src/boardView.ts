@@ -2,25 +2,23 @@ import { BLACK, CELLS, COLS, METER_MAX, adjacent, type Move, type Side } from '.
 
 const NAMES = ['yellow 1', 'blue 2', 'red 3', 'purple 4', 'orange 5', 'green 6', 'black 8'];
 
-/** Renders one 8x16 table plus its cushion meter; optionally accepts input. */
+/** Renders one 8x16 table plus its black-ball meter; optionally accepts input. */
 export class BoardView {
   private cells: HTMLElement[] = [];
   private shown: number[] = [];
   private slots: HTMLElement[] = [];
   private grid: HTMLElement;
-  private stock: HTMLElement;
   private count: HTMLElement;
   private selected = -1;
   private cursor = 0;
 
   constructor(root: HTMLElement, title: string, onSwap?: (move: Move) => void) {
     root.innerHTML = `
-      <header><h2>${title}</h2><span class="stock"></span></header>
+      <h2>${title}</h2>
       <div class="rail"><div class="grid" role="grid" aria-label="${title} board"></div></div>
       <div class="meter"></div>
       <p class="count"></p>`;
     this.grid = root.querySelector('.grid')!;
-    this.stock = root.querySelector('.stock')!;
     this.count = root.querySelector('.count')!;
     for (let i = 0; i < CELLS; i++) {
       const cell = document.createElement('div');
@@ -38,7 +36,7 @@ export class BoardView {
     if (onSwap) this.bindInput(onSwap);
   }
 
-  /** Tap two neighbours, swipe a ball, or use arrow keys + Enter. */
+  /** Tap two neighbours, slide a ball towards another, or use arrow keys + Enter. */
   private bindInput(onSwap: (move: Move) => void): void {
     this.grid.classList.add('playable');
     this.grid.tabIndex = 0;
@@ -54,20 +52,27 @@ export class BoardView {
 
     this.grid.addEventListener('pointerdown', (e) => {
       const i = (e.target as HTMLElement).dataset.i;
-      if (i !== undefined) down = { i: Number(i), x: e.clientX, y: e.clientY };
+      if (i === undefined) return;
+      down = { i: Number(i), x: e.clientX, y: e.clientY };
+      this.grid.setPointerCapture(e.pointerId);
     });
-    this.grid.addEventListener('pointerup', (e) => {
+    // The swap fires as soon as the finger has slid far enough, without waiting for release.
+    this.grid.addEventListener('pointermove', (e) => {
       if (!down) return;
       const { i, x, y } = down;
-      down = null;
       const dx = e.clientX - x;
       const dy = e.clientY - y;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < this.cells[i].offsetWidth / 2) return pick(i);
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < this.cells[i].offsetWidth * 0.35) return;
+      down = null;
       const j = Math.abs(dx) > Math.abs(dy) ? i + Math.sign(dx) : i + Math.sign(dy) * COLS;
       if (j >= 0 && j < CELLS && adjacent(i, j)) {
         this.select(-1);
         onSwap({ a: i, b: j });
       }
+    });
+    this.grid.addEventListener('pointerup', () => {
+      if (down) pick(down.i); // released without sliding: a tap
+      down = null;
     });
     this.grid.addEventListener('pointercancel', () => (down = null));
     this.grid.addEventListener('keydown', (e) => {
@@ -94,7 +99,7 @@ export class BoardView {
     this.cells[i]?.classList.add('selected');
   }
 
-  render(side: Side): void {
+  render(side: Side, solo = false): void {
     side.board.forEach((color, i) => {
       if (this.shown[i] === color) return;
       this.shown[i] = color;
@@ -103,8 +108,7 @@ export class BoardView {
       this.cells[i].classList.toggle('eight', color === BLACK);
     });
     this.slots.forEach((s, i) => s.classList.toggle('full', i < side.meter));
-    this.stock.textContent = `Shield: ${side.stock}`;
-    this.count.textContent = `Cushion ${side.meter}/${METER_MAX}`;
+    this.count.textContent = solo ? `Cleared ${side.cleared}` : `Black balls ${side.meter}/${METER_MAX}`;
   }
 
   /** Restart a one-shot CSS animation on some cells. */

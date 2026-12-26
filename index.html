@@ -8,16 +8,34 @@
     <link rel="icon" type="image/svg+xml" href="./src/assets/favicon.svg" />
   </head>
   <body>
-    <main>
+    <main id="menu" class="card">
+      <h1>CUE CLASH</h1>
+      <fieldset>
+        <legend>Mode</legend>
+        <div id="modes"></div>
+        <p id="mode-hint"></p>
+      </fieldset>
+      <fieldset id="difficulty">
+        <legend>Difficulty (0.01 to 5.00)</legend>
+        <div class="level">
+          <input id="level" type="range" aria-label="Difficulty slider" />
+          <input id="level-number" type="number" inputmode="decimal" aria-label="Difficulty" />
+        </div>
+        <label><input id="adaptive" type="checkbox" /> Adjust after each round</label>
+      </fieldset>
+      <p>Slide a ball to swap it and line up 3 or more. Matches drop black balls on enemies.
+        Black balls can't be moved by hand. Take 16 and you're out.</p>
+      <button id="start" type="button">Start</button>
+    </main>
+    <main id="game" hidden>
       <div class="top">
-        <h1>CUE CLASH</h1>
+        <button id="quit" type="button">Menu</button>
         <div id="time" role="timer">60</div>
-        <p class="sub"><span id="round"></span> | <span id="skill"></span></p>
-        <p id="status" aria-live="polite"></p>
+        <p id="info"></p>
       </div>
-      <div class="tables">
-        <section id="player"></section>
-        <section id="bot"></section>
+      <div id="arena">
+        <div id="player"></div>
+        <div id="enemies"></div>
       </div>
     </main>
     <div id="overlay" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden>

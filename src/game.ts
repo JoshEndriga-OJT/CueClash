@@ -10,7 +10,7 @@ export type Board = number[]; // row-major, length CELLS
 export type Rng = () => number;
 export interface Move { a: number; b: number }
 export interface Group { color: number; cells: number[]; intentional: boolean }
-export interface Side { board: Board; meter: number; stock: number; cleared: number }
+export interface Side { board: Board; meter: number; cleared: number } // meter = black balls taken
 
 export const randomColor = (rng: Rng): number => Math.floor(rng() * COLORS);
 
@@ -72,8 +72,10 @@ export function findMatches(board: Board, swapped: number[] = []): Group[] {
   return groups;
 }
 
+/** Black balls can never be swapped by hand; only gravity moves them. */
 export function isValidMove(board: Board, move: Move): boolean {
   if (!adjacent(move.a, move.b) || board[move.a] === board[move.b]) return false;
+  if (board[move.a] === BLACK || board[move.b] === BLACK) return false;
   swap(board, move);
   const ok = inRun(board, move.a) || inRun(board, move.b);
   swap(board, move);
@@ -121,31 +123,22 @@ export function collapse(board: Board, remove: Set<number>, rng: Rng = Math.rand
 }
 
 /**
- * BLACK-BALL LOGIC (only intentional groups count):
- *  - colour match of n balls: enemyBlack = max(0, n - 2)  (3→1, 4→2, 5→3)
- *  - all-black match of n balls: n go to your stockpile, nothing is sent
+ * BLACK-BALL LOGIC: only intentional colour matches attack.
+ * enemyBlack = max(0, n - 2)  (3→1, 4→2, 5→3). Black lines that form by falling just clear.
  */
-export function scoreGroups(groups: Group[]): { send: number; stock: number } {
-  let send = 0;
-  let stock = 0;
-  for (const g of groups) {
-    if (!g.intentional) continue;
-    if (g.color === BLACK) stock += g.cells.length;
-    else send += Math.max(0, g.cells.length - 2);
-  }
-  return { send, stock };
+export function scoreGroups(groups: Group[]): number {
+  return groups
+    .filter((g) => g.intentional && g.color !== BLACK)
+    .reduce((sum, g) => sum + Math.max(0, g.cells.length - 2), 0);
 }
 
 /**
- * Deliver black balls. Stockpiled 8-balls act as a shield and are spent first.
- * Each ball that gets through fills one cushion slot and replaces a random
- * coloured ball, avoiding cells that would create a ready-made black line.
+ * Each black ball received counts one hit and replaces a random coloured ball,
+ * avoiding cells that would create a ready-made black line.
  * Returns the cells that turned black.
  */
 export function receiveBlack(side: Side, count: number, rng: Rng = Math.random): number[] {
-  const blocked = Math.min(side.stock, count);
-  side.stock -= blocked;
-  const incoming = Math.min(count - blocked, METER_MAX - side.meter);
+  const incoming = Math.min(count, METER_MAX - side.meter);
   const placed: number[] = [];
   const open = side.board.map((_, i) => i).filter((i) => side.board[i] !== BLACK);
   while (placed.length < incoming && open.length) {
@@ -161,7 +154,7 @@ export function receiveBlack(side: Side, count: number, rng: Rng = Math.random):
 
 export type Outcome = 'win' | 'loss' | 'draw';
 
-/** Round result from the player's side: emptier cushion wins, then most balls cleared. */
+/** Round result from the player's side: fewer black balls wins, then most balls cleared. */
 export function judge(player: Side, bot: Side): Outcome {
   if (player.meter !== bot.meter) return player.meter < bot.meter ? 'win' : 'loss';
   if (player.cleared !== bot.cleared) return player.cleared > bot.cleared ? 'win' : 'loss';
