@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLACK, SIZE, collapse, createBoard, findMatches, isValidMove, judge, receiveBlack, scoreGroups, type Side } from '../src/game.ts';
-import { adapt, chooseMove } from '../src/bot.ts';
+import { BLACK, CELLS, COLS, collapse, createBoard, findMatches, isValidMove, judge, receiveBlack, scoreGroups, validMoves, type Side } from '../src/game.ts';
+import { adapt, chooseMove, difficulty } from '../src/bot.ts';
 
 // A background with no matches, so each test controls every line.
-const blank = () => Array.from({ length: SIZE * SIZE }, (_, i) => ((i % SIZE) + 2 * Math.floor(i / SIZE)) % 4);
+const blank = () => Array.from({ length: CELLS }, (_, i) => ((i % COLS) + 2 * Math.floor(i / COLS)) % 4);
 const side = (): Side => ({ board: blank(), meter: 0, stock: 0, cleared: 0 });
 
 test('3/4/5 send 1/2/3; black banks a shield', () => {
@@ -27,7 +27,7 @@ test('unintentional matches never score', () => {
 
 test('an L shape is one group of 5', () => {
   const b = blank();
-  for (const i of [0, 1, 2, SIZE, 2 * SIZE]) b[i] = 5;
+  for (const i of [0, 1, 2, COLS, 2 * COLS]) b[i] = 5;
   const groups = findMatches(b, [0]);
   assert.equal(groups.length, 1);
   assert.equal(scoreGroups(groups).send, 3);
@@ -48,8 +48,8 @@ test('new boards are stable and gravity pulls balls down', () => {
   assert.equal(findMatches(createBoard()).length, 0);
   const b = blank();
   b[0] = 5;
-  collapse(b, new Set([SIZE]));
-  assert.equal(b[SIZE], 5);
+  collapse(b, new Set([COLS]));
+  assert.equal(b[COLS], 5);
 });
 
 test('bot mistake rate adapts and stays within 0.10 to 0.50', () => {
@@ -69,4 +69,18 @@ test('bot choice validity is honest; ties are judged', () => {
     assert.equal(isValidMove(b, c.move), c.valid);
   }
   assert.equal(judge(side(), side()), 'draw');
+});
+
+test('lines do not wrap across rows of the 8-wide table', () => {
+  const b = blank();
+  b[COLS - 2] = b[COLS - 1] = b[COLS] = 5;
+  assert.equal(findMatches(b).length, 0);
+});
+
+test('a table with no legal swap is detected', () => {
+  assert.equal(validMoves(blank().map(() => BLACK)).length, 0);
+});
+
+test('difficulty tiers cover the whole mistake range', () => {
+  assert.deepEqual([0.5, 0.3, 0.25, 0.15, 0.1].map((m) => difficulty(m).name), ['Beginner', 'Easy', 'Medium', 'Hard', 'Expert']);
 });

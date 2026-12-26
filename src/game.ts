@@ -1,10 +1,12 @@
 // Pure game rules: no DOM, so they can be unit tested.
-export const SIZE = 16;
+export const COLS = 8;
+export const ROWS = 16;
+export const CELLS = COLS * ROWS;
 export const BLACK = 6;
 export const COLORS = 6; // non-black colours are 0..5
 export const METER_MAX = 16;
 
-export type Board = number[]; // row-major, length SIZE * SIZE
+export type Board = number[]; // row-major, length CELLS
 export type Rng = () => number;
 export interface Move { a: number; b: number }
 export interface Group { color: number; cells: number[]; intentional: boolean }
@@ -13,8 +15,8 @@ export interface Side { board: Board; meter: number; stock: number; cleared: num
 export const randomColor = (rng: Rng): number => Math.floor(rng() * COLORS);
 
 export function adjacent(a: number, b: number): boolean {
-  const dr = Math.abs(Math.floor(a / SIZE) - Math.floor(b / SIZE));
-  const dc = Math.abs((a % SIZE) - (b % SIZE));
+  const dr = Math.abs(Math.floor(a / COLS) - Math.floor(b / COLS));
+  const dc = Math.abs((a % COLS) - (b % COLS));
   return dr + dc === 1;
 }
 
@@ -25,13 +27,13 @@ export function swap(board: Board, { a, b }: Move): void {
 /** True if the ball at i is part of a horizontal or vertical line of 3+. */
 export function inRun(board: Board, i: number): boolean {
   const color = board[i];
-  const row = Math.floor(i / SIZE);
-  const col = i % SIZE;
+  const row = Math.floor(i / COLS);
+  const col = i % COLS;
   const count = (dr: number, dc: number) => {
     let n = 0;
     let r = row + dr;
     let c = col + dc;
-    while (r >= 0 && r < SIZE && c >= 0 && c < SIZE && board[r * SIZE + c] === color) {
+    while (r >= 0 && r < ROWS && c >= 0 && c < COLS && board[r * COLS + c] === color) {
       n++; r += dr; c += dc;
     }
     return n;
@@ -58,7 +60,7 @@ export function findMatches(board: Board, swapped: number[] = []): Group[] {
     seen.add(start);
     for (let k = 0; k < cells.length; k++) {
       const i = cells[k];
-      for (const j of [i - 1, i + 1, i - SIZE, i + SIZE]) {
+      for (const j of [i - 1, i + 1, i - COLS, i + COLS]) {
         if (matched.has(j) && !seen.has(j) && adjacent(i, j) && board[j] === board[i]) {
           seen.add(j);
           cells.push(j);
@@ -80,9 +82,9 @@ export function isValidMove(board: Board, move: Move): boolean {
 
 export function allSwaps(): Move[] {
   const moves: Move[] = [];
-  for (let i = 0; i < SIZE * SIZE; i++) {
-    if (i % SIZE < SIZE - 1) moves.push({ a: i, b: i + 1 });
-    if (i + SIZE < SIZE * SIZE) moves.push({ a: i, b: i + SIZE });
+  for (let i = 0; i < CELLS; i++) {
+    if (i % COLS < COLS - 1) moves.push({ a: i, b: i + 1 });
+    if (i + COLS < CELLS) moves.push({ a: i, b: i + COLS });
   }
   return moves;
 }
@@ -93,7 +95,7 @@ export const validMoves = (board: Board): Move[] => allSwaps().filter((m) => isV
 export function createBoard(rng: Rng = Math.random): Board {
   for (;;) {
     const board: Board = [];
-    for (let i = 0; i < SIZE * SIZE; i++) {
+    for (let i = 0; i < CELLS; i++) {
       do board[i] = randomColor(rng);
       while (inRun(board, i));
     }
@@ -104,16 +106,16 @@ export function createBoard(rng: Rng = Math.random): Board {
 /** Remove cells, drop what is above them, refill from the top. Returns the changed cells. */
 export function collapse(board: Board, remove: Set<number>, rng: Rng = Math.random): number[] {
   const changed: number[] = [];
-  for (let c = 0; c < SIZE; c++) {
-    let write = SIZE - 1;
+  for (let c = 0; c < COLS; c++) {
+    let write = ROWS - 1;
     let lowest = -1;
-    for (let r = SIZE - 1; r >= 0; r--) {
-      const i = r * SIZE + c;
+    for (let r = ROWS - 1; r >= 0; r--) {
+      const i = r * COLS + c;
       if (remove.has(i)) lowest = Math.max(lowest, r);
-      else board[write-- * SIZE + c] = board[i];
+      else board[write-- * COLS + c] = board[i];
     }
-    while (write >= 0) board[write-- * SIZE + c] = randomColor(rng);
-    for (let r = 0; r <= lowest; r++) changed.push(r * SIZE + c);
+    while (write >= 0) board[write-- * COLS + c] = randomColor(rng);
+    for (let r = 0; r <= lowest; r++) changed.push(r * COLS + c);
   }
   return changed;
 }

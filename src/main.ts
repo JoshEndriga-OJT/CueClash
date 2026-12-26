@@ -1,5 +1,5 @@
 import './style.css';
-import { adapt, chooseMove } from './bot.ts';
+import { adapt, chooseMove, difficulty } from './bot.ts';
 import {
   METER_MAX, collapse, createBoard, findMatches, isValidMove, judge, receiveBlack,
   scoreGroups, swap, validMoves, type Move, type Outcome, type Side,
@@ -11,8 +11,6 @@ const ROUND_MS = 60_000;
 const ROUNDS = 3;
 const BOT_DELAY: [number, number] = [2800, 4200]; // ms of "thinking" per bot turn
 const BAD_SWAP_COOLDOWN = 600;
-// Mock promo fragments. This is client-side code, so never use real discount codes here.
-const FRAGMENTS = ['SAVE', '10%', 'BREAK'];
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -23,7 +21,7 @@ let bot = newSide();
 const saved = load();
 
 let round = 0; // 0..2 within a match
-let won: (string | null)[] = [null, null, null];
+let results: Outcome[] = []; // this match's rounds
 let running = false;
 let locked = false; // the race lock: one swap resolves at a time
 let token = 0; // bumps each round so stale async work stops
@@ -47,8 +45,8 @@ function render(): void {
   $('#time').textContent = String(Math.ceil(remaining / 1000));
   $('#time').classList.toggle('low', remaining <= 10_000);
   $('#round').textContent = `Round ${round + 1} of ${ROUNDS}`;
-  $('#skill').textContent = `Bot cushion ${bot.meter}/${METER_MAX} | Bot mistake rate ${Math.round(saved.mistake * 100)}%`;
-  $('#code').textContent = won.map((f) => f ?? '????').join(' · ');
+  const { tier, name } = difficulty(saved.mistake);
+  $('#skill').textContent = `Difficulty: ${name} (tier ${tier} of 5)`;
 }
 
 /** The swap race: the first valid swap takes the lock and resolves. */
@@ -100,14 +98,18 @@ async function trySwap(who: 'player' | 'bot', move: Move): Promise<void> {
     if (mine !== token) return;
   }
 
-  if (!validMoves(me.board).length) {
-    me.board = createBoard(); // cushion meter is kept
-    say('No moves left, table re-racked.');
-  }
   locked = false;
   render();
   if (foe.meter >= METER_MAX) endRound(who === 'player' ? 'win' : 'loss');
+  else if (stuck()) endRound(judge(player, bot), stuck());
   else if (remaining <= 0) endRound(judge(player, bot));
+}
+
+/** Why the round must stop early, or '' while both sides can still move. */
+function stuck(): string {
+  if (!validMoves(player.board).length) return 'You have no moves left.';
+  if (!validMoves(bot.board).length) return 'The bot has no moves left.';
+  return '';
 }
 
 function botTurn(): void {
@@ -160,37 +162,32 @@ function startRound(): void {
   $('#player .grid').focus({ preventScroll: true });
 }
 
-function endRound(outcome: Outcome): void {
+function endRound(outcome: Outcome, reason = ''): void {
   if (!running) return;
   running = false;
   token++;
   saved.history.push(outcome);
   saved.mistake = adapt(saved.mistake, saved.history);
   save(saved);
-  if (outcome === 'win') won[round] = FRAGMENTS[round];
+  results.push(outcome);
   render();
 
-  const score = `Cushions: you ${player.meter}, bot ${bot.meter}. Balls cleared: you ${player.cleared}, bot ${bot.cleared}.`;
+  const score = `${reason} Cushions: you ${player.meter}, bot ${bot.meter}. Balls cleared: you ${player.cleared}, bot ${bot.cleared}.`.trim();
   const title = { win: 'You win the round', loss: 'Bot wins the round', draw: 'Dead heat' }[outcome];
-  const reward = outcome === 'win' ? ` Promo fragment unlocked: ${FRAGMENTS[round]}` : '';
 
   if (round < ROUNDS - 1) {
-    dialog(title, `${score}${reward}`, `Start round ${round + 2}`, () => {
+    dialog(title, score, `Start round ${round + 2}`, () => {
       round++;
       startRound();
     });
     return;
   }
-  // Match over: join whatever fragments were won.
-  const got = won.filter(Boolean);
-  const final = got.length === ROUNDS
-    ? `Your full mock promo code: ${got.join('-')}`
-    : got.length
-      ? `Partial mock code: ${got.join('-')}. Win all ${ROUNDS} rounds for the full code.`
-      : 'No fragments this time.';
-  dialog(title, `${score}${reward} ${final}`, 'Play again', () => {
+  const count = (o: Outcome) => results.filter((r) => r === o).length;
+  const [wins, losses] = [count('win'), count('loss')];
+  const verdict = wins === losses ? 'The match is tied' : wins > losses ? 'You win the match' : 'Bot wins the match';
+  dialog(title, `${score} ${verdict}, ${wins} to ${losses}.`, 'Play again', () => {
     round = 0;
-    won = [null, null, null];
+    results = [];
     startRound();
   });
 }
@@ -198,7 +195,7 @@ function endRound(outcome: Outcome): void {
 render();
 dialog(
   'Cue Clash',
-  'Match 3+ balls to send black 8-balls to the bot (3 sends 1, 4 sends 2, 5 sends 3). Match 8-balls to bank a shield. A full 16-slot cushion loses; at 60 seconds the emptier cushion wins.',
+  'Match 3+ balls to send black 8-balls to the bot (3 sends 1, 4 sends 2, 5 sends 3). Match 8-balls to bank a shield. A full 16-slot cushion loses; when time runs out or either side has no moves, the emptier cushion wins.',
   'Break!',
   startRound,
 );

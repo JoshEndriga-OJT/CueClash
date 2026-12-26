@@ -24,6 +24,20 @@ export function adapt(mistake: number, history: Outcome[]): number {
   return Math.round(Math.min(MAX_MISTAKE, Math.max(MIN_MISTAKE, next)) * 100) / 100;
 }
 
+// Difficulty tiers shown to the player. A lower mistake chance means a higher tier.
+const TIERS: [minMistake: number, name: string][] = [
+  [0.45, 'Beginner'], // 45-50%
+  [0.3, 'Easy'], // 30-40% (starting point)
+  [0.2, 'Medium'], // 20-25%
+  [0.15, 'Hard'],
+  [0, 'Expert'], // 10%
+];
+
+export function difficulty(mistake: number): { tier: number; name: string } {
+  const i = TIERS.findIndex(([min]) => mistake >= min);
+  return { tier: i + 1, name: TIERS[i][1] };
+}
+
 /** Pick the bot's next swap: a bad one with probability `mistake`, else a random good one. */
 export function chooseMove(board: Board, mistake: number, rng: Rng = Math.random): { move: Move; valid: boolean } | null {
   const good: Move[] = [];

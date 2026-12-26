@@ -1,8 +1,8 @@
-import { BLACK, METER_MAX, SIZE, adjacent, type Move, type Side } from './game.ts';
+import { BLACK, CELLS, COLS, METER_MAX, adjacent, type Move, type Side } from './game.ts';
 
 const NAMES = ['yellow 1', 'blue 2', 'red 3', 'purple 4', 'orange 5', 'green 6', 'black 8'];
 
-/** Renders one 16x16 table plus its cushion meter; optionally accepts input. */
+/** Renders one 8x16 table plus its cushion meter; optionally accepts input. */
 export class BoardView {
   private cells: HTMLElement[] = [];
   private shown: number[] = [];
@@ -22,7 +22,7 @@ export class BoardView {
     this.grid = root.querySelector('.grid')!;
     this.stock = root.querySelector('.stock')!;
     this.count = root.querySelector('.count')!;
-    for (let i = 0; i < SIZE * SIZE; i++) {
+    for (let i = 0; i < CELLS; i++) {
       const cell = document.createElement('div');
       cell.className = 'cell';
       cell.dataset.i = String(i);
@@ -63,18 +63,18 @@ export class BoardView {
       const dx = e.clientX - x;
       const dy = e.clientY - y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) < this.cells[i].offsetWidth / 2) return pick(i);
-      const j = Math.abs(dx) > Math.abs(dy) ? i + Math.sign(dx) : i + Math.sign(dy) * SIZE;
-      if (j >= 0 && j < SIZE * SIZE && adjacent(i, j)) {
+      const j = Math.abs(dx) > Math.abs(dy) ? i + Math.sign(dx) : i + Math.sign(dy) * COLS;
+      if (j >= 0 && j < CELLS && adjacent(i, j)) {
         this.select(-1);
         onSwap({ a: i, b: j });
       }
     });
     this.grid.addEventListener('pointercancel', () => (down = null));
     this.grid.addEventListener('keydown', (e) => {
-      const step: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -SIZE, ArrowDown: SIZE };
+      const step: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -COLS, ArrowDown: COLS };
       if (e.key in step) {
         const next = this.cursor + step[e.key];
-        if (next >= 0 && next < SIZE * SIZE && adjacent(this.cursor, next)) this.setCursor(next);
+        if (next >= 0 && next < CELLS && adjacent(this.cursor, next)) this.setCursor(next);
       } else if (e.key === 'Enter' || e.key === ' ') pick(this.cursor);
       else return;
       e.preventDefault();
